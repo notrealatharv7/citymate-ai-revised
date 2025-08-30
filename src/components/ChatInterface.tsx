@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Send, Bot, User, Mic, MicOff } from "lucide-react";
+import { Send, Bot, User, Mic, MicOff, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { apiClient, Message } from "@/lib/api";
 
-interface Message {
+interface ChatMessage extends Message {
   id: string;
   content: string;
   sender: "user" | "bot";
@@ -13,7 +14,7 @@ interface Message {
 }
 
 const ChatInterface = () => {
-  const [messages, setMessages] = useState<Message[]>([
+  const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: "1",
       content: "Hello! I'm CityMate, your AI assistant for city services. How can I help you today?",
@@ -23,19 +24,40 @@ const ChatInterface = () => {
   ]);
   const [inputValue, setInputValue] = useState("");
   const [isListening, setIsListening] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [exampleQuestions, setExampleQuestions] = useState<string[]>([]);
 
-  const exampleQuestions = [
-    "How do I report a pothole?",
-    "What's the air quality today?",
-    "When will water supply resume in my area?",
-    "How to apply for a business license?",
-  ];
+  // Load example questions from API
+  useEffect(() => {
+    const loadExampleQuestions = async () => {
+      try {
+        const response = await apiClient.getExampleQuestions();
+        if (response.success && response.data?.questions) {
+          setExampleQuestions(response.data.questions.map((q: any) => q.question));
+        }
+      } catch (error) {
+        console.error('Failed to load example questions:', error);
+        // Fallback to default questions
+        setExampleQuestions([
+          "How do I report a pothole?",
+          "What's the air quality today?",
+          "When will water supply resume in my area?",
+          "How to apply for a business license?",
+        ]);
+      }
+    };
 
-  const handleSendMessage = (message: string) => {
-    if (!message.trim()) return;
+    loadExampleQuestions();
+  }, []);
 
-    // Add user message
-    const userMessage: Message = {
+  const handleSendMessage = async (message: string) => {
+    if (!message.trim() || isLoading) return;
+
+    setIsLoading(true);
+
+    // Add user message immediately
+    const userMessage: ChatMessage = {
       id: Date.now().toString(),
       content: message,
       sender: "user",
@@ -43,18 +65,50 @@ const ChatInterface = () => {
     };
     setMessages(prev => [...prev, userMessage]);
 
-    // Simulate bot response
-    setTimeout(() => {
-      const botResponse: Message = {
+    try {
+      // Send message to backend
+      const response = await apiClient.sendMessage(message, sessionId || undefined);
+      
+      if (response.success && response.data) {
+        // Update session ID if this is a new session
+        if (response.data.sessionId) {
+          setSessionId(response.data.sessionId);
+        }
+
+        // Add bot response
+        const botMessage: ChatMessage = {
+          id: response.data.botMessage.id || (Date.now() + 1).toString(),
+          content: response.data.botMessage.content,
+          sender: "bot",
+          timestamp: new Date(response.data.botMessage.timestamp),
+          metadata: response.data.botMessage.metadata
+        };
+        setMessages(prev => [...prev, botMessage]);
+      } else {
+        // Fallback response if API fails
+        const fallbackMessage: ChatMessage = {
+          id: (Date.now() + 1).toString(),
+          content: `I understand you're asking about: "${message}". I'm here to help with city services, permits, and local information. For immediate assistance, you can call the city's main line at (555) 000-0000 or visit our website at city.gov.`,
+          sender: "bot",
+          timestamp: new Date()
+        };
+        setMessages(prev => [...prev, fallbackMessage]);
+      }
+    } catch (error) {
+      console.error('Failed to send message:', error);
+      
+      // Error response
+      const errorMessage: ChatMessage = {
         id: (Date.now() + 1).toString(),
-        content: `I understand you're asking about: "${message}". I'm fetching the latest information from city databases and will provide you with step-by-step guidance. This is a demo response - in the full version, I'll connect to real government APIs and provide actual data.`,
+        content: "I'm sorry, I'm having trouble connecting to the city services right now. Please try again in a moment or contact us directly at (555) 000-0000.",
         sender: "bot",
         timestamp: new Date()
       };
-      setMessages(prev => [...prev, botResponse]);
-    }, 1000);
-
-    setInputValue("");
+      setMessages(prev => [...prev, errorMessage]);
+    } finally {
+      setIsLoading(false);
+      setInputValue("");
+    }
   };
 
   const handleExampleClick = (question: string) => {
@@ -125,7 +179,7 @@ const ChatInterface = () => {
                     >
                       <p className="text-sm leading-relaxed">{message.content}</p>
                       <p className="text-xs opacity-70 mt-2">
-                        {message.timestamp.toLocaleTimeString()}
+                        {new Date(message.timestamp).toLocaleTimeString()}
                       </p>
                     </div>
                     {message.sender === "user" && (
@@ -135,10 +189,25 @@ const ChatInterface = () => {
                     )}
                   </div>
                 ))}
+                
+                {/* Loading indicator */}
+                {isLoading && (
+                  <div className="flex gap-3 justify-start">
+                    <div className="w-8 h-8 rounded-full bg-gradient-hero flex items-center justify-center flex-shrink-0">
+                      <Bot className="w-4 h-4 text-white" />
+                    </div>
+                    <div className="bg-card border px-4 py-3 rounded-lg shadow-chat">
+                      <div className="flex items-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span className="text-sm">CityMate is thinking...</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Example Questions */}
-              {messages.length === 1 && (
+              {messages.length === 1 && exampleQuestions.length > 0 && (
                 <div className="px-6 py-4 bg-muted/50 border-t">
                   <p className="text-sm font-medium text-muted-foreground mb-3">
                     Try these example questions:
@@ -148,7 +217,8 @@ const ChatInterface = () => {
                       <button
                         key={index}
                         onClick={() => handleExampleClick(question)}
-                        className="px-3 py-2 text-sm bg-card rounded-lg border hover:bg-accent hover:text-accent-foreground transition-colors text-left"
+                        disabled={isLoading}
+                        className="px-3 py-2 text-sm bg-card rounded-lg border hover:bg-accent hover:text-accent-foreground transition-colors text-left disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         {question}
                       </button>
@@ -166,8 +236,9 @@ const ChatInterface = () => {
                       onChange={(e) => setInputValue(e.target.value)}
                       placeholder="Ask about city services, permits, or local information..."
                       className="pr-12 shadow-soft"
+                      disabled={isLoading}
                       onKeyPress={(e) => {
-                        if (e.key === "Enter") {
+                        if (e.key === "Enter" && !isLoading) {
                           handleSendMessage(inputValue);
                         }
                       }}
@@ -180,22 +251,30 @@ const ChatInterface = () => {
                         isListening && "text-red-500 animate-pulse-soft"
                       )}
                       onClick={toggleVoice}
+                      disabled={isLoading}
                     >
                       {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                     </Button>
                   </div>
                   <Button
                     onClick={() => handleSendMessage(inputValue)}
-                    disabled={!inputValue.trim()}
+                    disabled={!inputValue.trim() || isLoading}
                     variant="civic"
                     size="lg"
                     className="px-6"
                   >
-                    <Send className="w-4 h-4" />
+                    {isLoading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Send className="w-4 h-4" />
+                    )}
                   </Button>
                 </div>
                 <p className="text-xs text-muted-foreground mt-2">
-                  This is a demo interface. In production, CityMate connects to real government APIs.
+                  {isLoading 
+                    ? "Connecting to CityMate AI..." 
+                    : "CityMate connects to real government APIs and provides actual data."
+                  }
                 </p>
               </div>
             </CardContent>
