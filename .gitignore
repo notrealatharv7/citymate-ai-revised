@@ -22,3 +22,30 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Backend specific
+backend/.env
+backend/node_modules
+backend/dist
+backend/build
+backend/logs
+backend/uploads
+backend/*.db
+backend/*.sqlite
+
+# Environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Database
+*.db
+*.sqlite
+
+# Uploads
+uploads/
+
+# TypeScript
+*.tsbuildinfo
